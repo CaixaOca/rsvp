@@ -1,0 +1,380 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>RSVP Reader — Rapid Serial Visual Presentation</title>
+  <style>
+    :root{
+      --bg1: #0f1724;
+      --bg2: #071028;
+      --card: rgba(255,255,255,0.06);
+      --accent1: #7c3aed; /* violet */
+      --accent2: #06b6d4; /* teal */
+      --glass: rgba(255,255,255,0.04);
+      --glass-2: rgba(255,255,255,0.02);
+      --text: #e6eef8;
+      --muted: rgba(230,238,248,0.65);
+      --radius: 14px;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+    }
+
+    html,body{height:100%;margin:0;background:linear-gradient(180deg,var(--bg1),var(--bg2));color:var(--text);}    
+    *{box-sizing:border-box}
+
+    /* decorative blobs */
+    .bg-blob{
+      position:fixed;inset:0;pointer-events:none;z-index:0;mix-blend-mode:overlay;opacity:0.9;
+    }
+    .blob{position:absolute;border-radius:50%;filter:blur(80px);transform:translate3d(0,0,0);}    
+    .b1{width:520px;height:520px;right:-120px;top:-160px;background:radial-gradient(circle at 20% 30%, rgba(124,58,237,0.55), transparent 40%), radial-gradient(circle at 80% 80%, rgba(6,182,212,0.25), transparent 30%);} 
+    .b2{width:420px;height:420px;left:-100px;bottom:-120px;background:radial-gradient(circle at 10% 20%, rgba(6,182,212,0.18), transparent 40%), radial-gradient(circle at 90% 80%, rgba(124,58,237,0.18), transparent 30%);} 
+
+    /* main layout */
+    .wrap{position:relative;min-height:100vh;display:flex;align-items:center;justify-content:center;padding:48px;z-index:1}
+    .card{width:100%;max-width:1100px;background:linear-gradient(180deg,var(--glass),transparent);border-radius:var(--radius);padding:26px;box-shadow:0 10px 40px rgba(2,6,23,0.6);backdrop-filter: blur(8px);border:1px solid rgba(255,255,255,0.04);display:grid;grid-template-columns:420px 1fr;gap:24px;align-items:start}
+
+    /* left panel (controls) */
+    .controls{padding:8px}
+    h1{margin:0 0 6px;font-weight:700;font-size:20px;letter-spacing:-0.01em}
+    p.lead{margin:0 0 16px;color:var(--muted);font-size:13px}
+
+    .field{margin-bottom:12px}
+    label{display:block;font-size:12px;color:var(--muted);margin-bottom:6px}
+    input[type=range]{width:100%}
+    input[type=number], select, textarea, input[type=text]{width:100%;padding:10px;border-radius:10px;border:1px solid rgba(255,255,255,0.04);background:transparent;color:var(--text);outline:none}
+    textarea{min-height:160px;resize:vertical;padding:12px}
+
+    .row{display:flex;gap:10px}
+    .btn{appearance:none;border:0;padding:10px 14px;border-radius:10px;background:linear-gradient(90deg,var(--accent1),var(--accent2));color:white;font-weight:600;cursor:pointer;box-shadow:0 6px 18px rgba(16,24,40,0.6);}
+    .btn.ghost{background:transparent;border:1px solid rgba(255,255,255,0.06);color:var(--text);box-shadow:none}
+
+    .small{font-size:12px;padding:8px 10px}
+
+    .meta{display:flex;gap:8px;align-items:center;margin-top:8px}
+    .meta .pill{padding:6px 8px;border-radius:999px;background:rgba(255,255,255,0.02);border:1px solid rgba(255,255,255,0.03);font-size:13px}
+
+    /* right panel (reader) */
+    .reader{display:flex;flex-direction:column;align-items:center;justify-content:center;padding:36px 18px;border-radius:12px;background:linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));min-height:340px;}
+    .viewport{height:160px;display:flex;align-items:center;justify-content:center;position:relative}
+
+    .word{font-size:56px;font-weight:700;line-height:1;letter-spacing:-0.02em;max-width:95%;text-align:center;transition:transform .18s cubic-bezier(.2,.9,.3,1),opacity .12s;will-change:transform,opacity}
+    .word.animate{transform:scale(1.08);opacity:1}
+    .word.dim{opacity:0.18;transform:scale(.96)}
+
+    .subtle{font-size:14px;color:var(--muted);margin-top:12px}
+
+    .progress{width:100%;height:10px;background:linear-gradient(90deg, rgba(255,255,255,0.03), rgba(255,255,255,0.02));border-radius:999px;margin-top:18px;overflow:hidden}
+    .progress > i{display:block;height:100%;background:linear-gradient(90deg,var(--accent1),var(--accent2));width:0%;border-radius:999px;transition:width .12s linear}
+
+    .controls-compact{display:flex;gap:8px;align-items:center}
+
+    .footer{display:flex;gap:8px;align-items:center;margin-top:18px}
+
+    /* responsive */
+    @media (max-width:900px){
+      .card{grid-template-columns:1fr;}
+      .field textarea{min-height:140px}
+      .word{font-size:44px}
+    }
+
+    /* fancy focus for the pivot point (center dot) */
+    .pivot{position:absolute;width:8px;height:8px;border-radius:999px;background:linear-gradient(90deg,var(--accent1),var(--accent2));left:calc(50% - 4px);top:calc(50% - 4px);opacity:0.0}
+
+    /* tiny helpers */
+    .muted{color:var(--muted)}
+  </style>
+</head>
+<body>
+  <div class="bg-blob">
+    <div class="blob b1"></div>
+    <div class="blob b2"></div>
+  </div>
+
+  <div class="wrap">
+    <div class="card">
+      <div class="controls">
+        <h1>RSVP Reader</h1>
+        <p class="lead">Read faster by keeping your eyes in one place — words appear one at a time at the center. Paste text below, choose speed and press play.</p>
+
+        <div class="field">
+          <label for="text">Text to read</label>
+          <textarea id="text" placeholder="Paste or type your text here...">The quick brown fox jumps over the lazy dog. Try pasting any article, poem or your study notes. RSVP helps you focus on one place so your eyes don't need to move — which can increase reading speed for many people.</textarea>
+        </div>
+
+        <div class="field row">
+          <div style="flex:1">
+            <label for="wpm">Speed (WPM)</label>
+            <input id="wpm" type="range" min="100" max="2000" value="450" step="10" />
+            <div class="meta"><div class="pill" id="wpmLabel">450 WPM</div><div class="pill" id="chunkLabel">chunk: 1</div></div>
+          </div>
+          <div style="width:120px">
+            <label for="chunk">Chunk</label>
+            <select id="chunk">
+              <option value="1">1 word</option>
+              <option value="2">2 words</option>
+              <option value="3">3 words</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="field row">
+          <div style="flex:1">
+            <label for="fontSize">Word size</label>
+            <input id="fontSize" type="range" min="28" max="120" value="56" />
+          </div>
+          <div style="width:120px">
+            <label for="punct">Punct pause</label>
+            <select id="punct">
+              <option value="1">Normal</option>
+              <option value="1.4">Slight</option>
+              <option value="1.9">Long</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="row" style="margin-top:8px;align-items:center">
+          <button class="btn" id="play">Play ▶</button>
+          <button class="btn ghost small" id="pause">Pause ⏸</button>
+          <button class="btn ghost small" id="reset">Reset ⏹</button>
+
+          <!-- new prev/next buttons for mobile -->
+          <div style="width:8px"></div>
+          <button class="btn ghost small" id="prev" title="Previous chunk">◀</button>
+          <button class="btn ghost small" id="next" title="Next chunk">▶</button>
+        </div>
+
+        <div class="footer">
+          <div class="muted">Words:</div>
+          <div class="pill" id="totalWords">0</div>
+          <div class="muted">Position:</div>
+          <div class="pill" id="pos">0 / 0</div>
+          <div style="flex:1"></div>
+          <div class="muted">ETA</div>
+          <div class="pill" id="eta">0s</div>
+        </div>
+
+        <div style="margin-top:12px;font-size:12px;color:var(--muted)">
+          Keyboard: <strong>Space</strong> play/pause · <strong>R</strong> reset
+        </div>
+      </div>
+
+      <div class="reader">
+        <div class="viewport">
+          <div class="pivot" aria-hidden></div>
+          <div id="word" class="word dim" aria-live="polite">Ready</div>
+        </div>
+        <div class="subtle" id="subtle">Center your gaze on the spot. Words will replace each other here.</div>
+        <div class="progress" aria-hidden>
+          <i id="bar"></i>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // Elements
+    const ta = document.getElementById('text');
+    const wpmRange = document.getElementById('wpm');
+    const wpmLabel = document.getElementById('wpmLabel');
+    const playBtn = document.getElementById('play');
+    const pauseBtn = document.getElementById('pause');
+    const resetBtn = document.getElementById('reset');
+    const prevBtn = document.getElementById('prev');
+    const nextBtn = document.getElementById('next');
+    const wordEl = document.getElementById('word');
+    const barEl = document.getElementById('bar');
+    const totalWordsEl = document.getElementById('totalWords');
+    const posEl = document.getElementById('pos');
+    const etaEl = document.getElementById('eta');
+    const chunkSelect = document.getElementById('chunk');
+    const chunkLabel = document.getElementById('chunkLabel');
+    const fontSize = document.getElementById('fontSize');
+    const punct = document.getElementById('punct');
+
+    let words = [];
+    let index = 0;
+    let playing = false;
+    let timer = null;
+    let startTime = 0;
+    let lastText = '';
+
+    function normalizeTextToTokens(text){
+      // Split on whitespace but keep punctuation attached to tokens.
+      const tokens = (text || '').match(/\S+/g) || [];
+      return tokens;
+    }
+
+    function updateStats(){
+      totalWordsEl.textContent = words.length;
+      posEl.textContent = Math.min(index, words.length) + ' / ' + words.length;
+      const baseWpm = parseInt(wpmRange.value,10) || 200;
+      const chunk = parseInt(chunkSelect.value,10) || 1;
+      const baseMs = 60000 / baseWpm * chunk;
+      let estMs = 0;
+      for(let i=index;i<words.length;i++){
+        let w = words[i];
+        let mul = /[\.\!\?]$/.test(w) ? parseFloat(punct.value) : 1;
+        estMs += baseMs * mul;
+      }
+      const secs = Math.round(estMs / 1000);
+      etaEl.textContent = secs + 's';
+      const pct = words.length ? Math.round((index/words.length)*100) : 0;
+      barEl.style.width = pct + '%';
+    }
+
+    function prepare(){
+      const raw = ta.value.trim();
+      const tokens = normalizeTextToTokens(raw);
+      const textChanged = raw !== lastText;
+
+      if (textChanged) {
+        words = tokens;
+        index = 0;
+        lastText = raw;
+      } else {
+        words = tokens;
+      }
+
+      updateStats();
+
+      if(words.length === 0){
+        showWord('Ready');
+      }
+    }
+
+    function showWord(txt){
+      wordEl.classList.remove('animate');
+      wordEl.classList.remove('dim');
+      // small delay to trigger animation when replacing text
+      requestAnimationFrame(()=>{
+        wordEl.textContent = txt || '';
+        wordEl.style.fontSize = fontSize.value + 'px';
+        // animate
+        wordEl.classList.add('animate');
+        setTimeout(()=>{
+          if(!playing) wordEl.classList.add('dim');
+        },180);
+      });
+    }
+
+    // Use a scheduler that respects punctuation pauses
+    function scheduleNext(){
+      if(!playing) return;
+      if(index >= words.length){
+        stop();
+        return;
+      }
+
+      const baseWpm = parseInt(wpmRange.value,10) || 200;
+      const chunk = parseInt(chunkSelect.value,10) || 1;
+      const baseMs = 60000 / baseWpm * chunk;
+
+      // pick the tokens for this chunk
+      const chunkWords = words.slice(index, index+chunk).join(' ');
+
+      // compute punctuation multiplier based on last character of the chunk
+      const endsWith = chunkWords.trim().slice(-1);
+      const mul = /[\.\!\?]/.test(endsWith) ? parseFloat(punct.value) : 1;
+
+      showWord(chunkWords);
+      index += chunk;
+      updateStats();
+
+      // schedule next with computed delay
+      timer = setTimeout(()=>{
+        scheduleNext();
+      }, Math.max(20, Math.round(baseMs * mul)));
+    }
+
+    function play(){
+      if(playing) return;
+      // if at end, start from beginning
+      if(index >= words.length) index = 0;
+
+      // only re-parse/reset if text changed or we have no tokens yet
+      if(words.length === 0 || ta.value.trim() !== lastText){
+        prepare();
+      }
+
+      playing = true;
+      playBtn.textContent = 'Playing…';
+      wordEl.classList.remove('dim');
+      startTime = Date.now();
+      scheduleNext();
+    }
+
+    function stop(){
+      playing = false;
+      playBtn.textContent = 'Play ▶';
+      if(timer) { clearTimeout(timer); timer = null; }
+      wordEl.classList.add('dim');
+      updateStats();
+    }
+
+    function pause(){
+      if(!playing) return;
+      playing = false;
+      if(timer) { clearTimeout(timer); timer = null; }
+      playBtn.textContent = 'Play ▶';
+      wordEl.classList.add('dim');
+    }
+
+    function reset(){
+      pause();
+      index = 0;
+      updateStats();
+      showWord('Ready');
+    }
+
+    // step forward/backward by chunk
+    function step(delta){
+      pause();
+      const chunk = parseInt(chunkSelect.value,10) || 1;
+      index = Math.max(0, Math.min(words.length, index + delta*chunk));
+      showWord(words.slice(index, index+chunk).join(' ') || '');
+      updateStats();
+    }
+
+    // events
+    wpmRange.addEventListener('input', ()=>{ wpmLabel.textContent = wpmRange.value + ' WPM'; updateStats(); });
+    chunkSelect.addEventListener('change', ()=>{ chunkLabel.textContent = 'chunk: ' + chunkSelect.value; updateStats(); });
+    fontSize.addEventListener('input', ()=>{ wordEl.style.fontSize = fontSize.value + 'px'; });
+
+    playBtn.addEventListener('click', ()=>{
+      if(!playing){
+        play();
+      }
+    });
+    pauseBtn.addEventListener('click', pause);
+    resetBtn.addEventListener('click', ()=>{ reset(); });
+
+    prevBtn.addEventListener('click', ()=>{ step(-1); });
+    nextBtn.addEventListener('click', ()=>{ step(1); });
+
+    // when text changes, update tokens but don't auto-start
+    ta.addEventListener('input', ()=>{ prepare(); });
+
+    // keyboard - keep only space and R (removed arrow next/prev per request)
+    window.addEventListener('keydown', (e)=>{
+      if(e.code === 'Space'){
+        e.preventDefault();
+        if(playing) pause(); else {
+          if(index >= words.length) index = 0;
+          // only re-prepare if text changed or no tokens
+          if(words.length === 0 || ta.value.trim() !== lastText) prepare();
+          play();
+        }
+      } else if(e.key.toLowerCase() === 'r'){
+        e.preventDefault(); reset();
+      }
+    });
+
+    // initial setup
+    prepare();
+
+    // accessibility: allow focusing central word
+    wordEl.tabIndex = 0;
+  </script>
+</body>
+</html>
